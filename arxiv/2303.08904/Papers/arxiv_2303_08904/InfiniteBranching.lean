@@ -46,6 +46,18 @@ theorem infiniteBranching_right_successors_infinite :
     Set.infinite_range_of_injective (fun _ _ h => InfiniteBranchingState.approx.inj h)
   simpa [infiniteBranchingStep, Set.range, eq_comm] using h
 
+/-- Semantics of the countable witness: one start successor must enable every numbered action. -/
+theorem infiniteBranching_countable_witness :
+    let test := fun p => ∃ s, (p, s) ∈ infiniteBranchingStep none ∧
+      ∀ k : ℕ, ∃ t, (s, t) ∈ infiniteBranchingStep (some k)
+    test .left ∧ ¬ test .right := by
+  constructor
+  · exact ⟨.limit, Or.inl ⟨rfl, Or.inl rfl⟩, fun _ => ⟨.dead, rfl, Or.inl rfl⟩⟩
+  · rintro ⟨s, step, allActions⟩
+    obtain ⟨n, rfl⟩ : ∃ n, s = .approx n := by simpa [infiniteBranchingStep] using step
+    obtain ⟨t, ht⟩ := allActions n
+    simp [infiniteBranchingStep] at ht
+
 /-- Every finite-width formula treats the limit like all sufficiently large approximants. -/
 theorem finite_formula_approximates (φ : Formula (Option ℕ)) :
     ∃ N, ∀ n ≥ N,

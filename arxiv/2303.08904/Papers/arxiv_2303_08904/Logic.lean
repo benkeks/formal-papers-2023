@@ -113,15 +113,52 @@ theorem Formula.observe_distinguishes (T : Action → SetRel Process Process)
 abbrev Price := Fin 6 → ℕ
 
 /-- The price of a negated clause. -/
-def negativePrice (e : Price) : Price :=
+@[expose] def negativePrice (e : Price) : Price :=
   fun k => if k = 5 then e k + 1 else e k
 
 /-- The largest depth remaining after one deepest positive clause is removed. -/
-def secondPositiveDepth (n : ℕ) (negative : Fin n → Bool) (prices : Fin n → Price) : ℕ :=
+@[expose] def secondPositiveDepth (n : ℕ) (negative : Fin n → Bool) (prices : Fin n → Price) : ℕ :=
   (Finset.univ : Finset (Fin n × Fin n)).sup fun ij =>
     if ij.1 ≠ ij.2 ∧ negative ij.1 = false ∧ negative ij.2 = false then
       min (prices ij.1 0) (prices ij.2 0)
     else 0
+
+/-- The other-positive budget allows at most one exceptional clause, even for infinite families. -/
+theorem pairwise_depth_bound_iff_exception {ι α : Type*} [LinearOrder α]
+    (positive : ι → Prop) (depth : ι → α) (b : α) :
+    (∀ i j, i ≠ j → positive i → positive j → min (depth i) (depth j) ≤ b) ↔
+      ∃ r : Option ι, (∀ i, r = some i → positive i) ∧
+        ∀ i, positive i → r ≠ some i → depth i ≤ b := by
+  classical
+  constructor
+  · intro pairs
+    by_cases h : ∃ i, positive i ∧ b < depth i
+    · obtain ⟨r, hr, large⟩ := h
+      refine ⟨some r, by rintro i ⟨⟩; exact hr, ?_⟩
+      intro i hi other
+      exact (min_le_iff.mp (pairs r i (fun eq => other (congrArg some eq)) hr hi)).resolve_left
+        (not_le_of_gt large)
+    · exact ⟨none, by simp, fun i hi _ => le_of_not_gt (fun gt => h ⟨i, hi, gt⟩)⟩
+  · rintro ⟨r, _, bound⟩ i j ne hi hj
+    by_cases ex : r = some i
+    · exact (min_le_right _ _).trans (bound j hj (fun h => ne (Option.some.inj (ex.symm.trans h))))
+    · exact (min_le_left _ _).trans (bound i hi ex)
+
+/-- Budget form of the fourth coordinate, without selecting a deepest clause. -/
+theorem secondPositiveDepth_le_iff (n : ℕ) (negative : Fin n → Bool)
+    (prices : Fin n → Price) (b : ℕ) :
+    secondPositiveDepth n negative prices ≤ b ↔
+      ∃ r : Option (Fin n), (∀ i, r = some i → negative i = false) ∧
+        ∀ i, negative i = false → r ≠ some i → prices i 0 ≤ b := by
+  rw [← pairwise_depth_bound_iff_exception (fun i => negative i = false) (fun i => prices i 0)]
+  simp only [secondPositiveDepth, Finset.sup_le_iff, Finset.mem_univ, true_implies, Prod.forall]
+  constructor
+  · intro h i j ne hi hj
+    simpa [ne, hi, hj] using h i j
+  · intro h i j
+    split_ifs with ok
+    · exact h i j ok.1 ok.2.1 ok.2.2
+    · exact Nat.zero_le _
 
 /-- The pairwise formula agrees with removing any one maximal positive clause. -/
 theorem secondPositiveDepth_eq (n : ℕ) (negative : Fin n → Bool) (prices : Fin n → Price)
@@ -166,7 +203,7 @@ theorem secondPositiveDepth_eq (n : ℕ) (negative : Fin n → Bool) (prices : F
       exact le_trans (le_min le_rfl (hmax i hni)) hs'
 
 /-- The price contribution of a finite conjunction in Definition 5. -/
-def conjunctionPrice (n : ℕ) (negative : Fin n → Bool) (prices : Fin n → Price) : Price :=
+@[expose] def conjunctionPrice (n : ℕ) (negative : Fin n → Bool) (prices : Fin n → Price) : Price :=
   fun k =>
     let child := (Finset.univ : Finset (Fin n)).sup fun i =>
       if negative i then negativePrice (prices i) k else prices i k
@@ -193,6 +230,13 @@ theorem conjunctionPrice_child_le (n : ℕ) (negative : Fin n → Bool)
     cases negative i <;> simp [negativePrice]
     split_ifs <;> simp
   exact le_trans h' (le_trans h (le_max_left _ _))
+
+/-- All but at most one positive clause fit the conjunction's other-positive budget. -/
+theorem conjunctionPrice_exception (n : ℕ) (negative : Fin n → Bool)
+    (prices : Fin n → Price) :
+    ∃ r : Option (Fin n), (∀ i, r = some i → negative i = false) ∧
+      ∀ i, negative i = false → r ≠ some i → prices i 0 ≤ conjunctionPrice n negative prices 3 :=
+  (secondPositiveDepth_le_iff ..).1 (le_max_right _ _)
 
 /-- Every clause's conjunction depth is strictly below that of its conjunction. -/
 theorem conjunctionPrice_child_depth (n : ℕ) (negative : Fin n → Bool)
@@ -256,6 +300,18 @@ theorem secondPositiveDepth_le_positiveDepth (n : ℕ) (negative : Fin n → Boo
 @[expose] def Formula.price : Formula Action → Price
   | .observe _ φ => fun k => if k = 0 then φ.price k + 1 else φ.price k
   | .conj n negative clauses => conjunctionPrice n negative fun i => (clauses i).price
+
+/-- A positive conjunction has the maximum negation depth of its clauses. -/
+theorem Formula.positive_conjunction_negation_price (n : ℕ)
+    (clauses : Fin n → Formula Action) :
+    (Formula.conj n (fun _ => false) clauses).price 5 =
+      Finset.univ.sup (fun i => (clauses i).price 5) := by
+  simp [Formula.price, conjunctionPrice]
+
+/-- Negating a formula adds exactly one unit of negation depth. -/
+theorem Formula.notClause_negation_price (φ : Formula Action) :
+    (Formula.notClause φ).price 5 = φ.price 5 + 1 := by
+  simp [Formula.notClause, Formula.price, conjunctionPrice, negativePrice]
 
 /-- The empty conjunction has exactly one unit of conjunction depth. -/
 theorem Formula.truth_price :

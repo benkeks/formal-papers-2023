@@ -13,6 +13,8 @@ module
 -/
 
 public import Papers.arxiv_2303_08904.Soundness
+public import Papers.arxiv_2303_08904.Spectrum.Traces
+public import Papers.arxiv_2303_08904.Spectrum.NestedSimulation
 import Mathlib.Tactic.FinCases
 
 namespace Papers.arxiv_2303_08904
@@ -111,11 +113,10 @@ theorem conjunction_positive_after_revival (n : ℕ) (negative : Fin n → Bool)
   · exact le_min (base 0) positive
   all_goals exact base _
 
-/-- A non-maximal positive clause can be answered and selected at its price. -/
+/-- A positive clause within the other-positive depth can be answered at its price. -/
 theorem conjunction_positive_after_answer (n : ℕ) (negative : Fin n → Bool)
-    (clauses : Fin n → Formula Action) (i r : Fin n) (hne : i ≠ r)
-    (hi : negative i = false) (hr : negative r = false)
-    (hdepth : (clauses i).price 0 ≤ (clauses r).price 0) :
+    (clauses : Fin n → Formula Action) (i : Fin n) (hi : negative i = false)
+    (hdepth : (clauses i).price 0 ≤ conjunctionPrice n negative (fun j => (clauses j).price) 3) :
     priceBudget (clauses i) ≤
       Update.result ![.minWith 3, .keep, .keep, .keep, .keep, .keep]
         (Update.result ![.keep, .keep, .keep, .minWith 2, .keep, .keep]
@@ -129,8 +130,7 @@ theorem conjunction_positive_after_answer (n : ℕ) (negative : Fin n → Bool)
   have second : priceBudget (clauses i) 0 ≤ priceBudget (.conj n negative clauses) 3 := by
     change ((clauses i).price 0 : ℕ∞) ≤
       (conjunctionPrice n negative (fun j => (clauses j).price) 3 : ℕ∞)
-    exact_mod_cast conjunctionPrice_second_depth n negative (fun j => (clauses j).price)
-      i r hne hi hr hdepth
+    exact_mod_cast hdepth
   have childOrder : priceBudget (clauses i) 3 ≤ priceBudget (clauses i) 2 := by
     change ((clauses i).price 3 : ℕ∞) ≤ ((clauses i).price 2 : ℕ∞)
     exact_mod_cast (clauses i).price_second_le_positive
@@ -177,31 +177,6 @@ theorem conjunction_negative_after_answer (n : ℕ) (negative : Fin n → Bool)
   · exact base 4
   · exact negations
 
-private theorem maximal_positive_clause (n : ℕ) (negative : Fin n → Bool)
-    (clauses : Fin n → Formula Action) :
-    ∃ r : Option (Fin n),
-      (∀ i, negative i = false → ∃ j, r = some j) ∧
-      ∀ j, r = some j → negative j = false ∧
-        ∀ i, negative i = false → (clauses i).price 0 ≤ (clauses j).price 0 := by
-  classical
-  let positives := Finset.univ.filter (fun i : Fin n => negative i = false)
-  by_cases h : positives.Nonempty
-  · obtain ⟨j, hj, hmax⟩ :=
-      Finset.exists_max_image positives (fun i => (clauses i).price 0) h
-    refine ⟨some j, ?_, ?_⟩
-    · intro i hi
-      exact ⟨j, rfl⟩
-    · intro k hk
-      cases hk
-      refine ⟨(Finset.mem_filter.mp hj).2, ?_⟩
-      intro i hi
-      exact hmax i (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hi⟩)
-  · refine ⟨none, ?_, ?_⟩
-    · intro i hi
-      exact (h ⟨i, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hi⟩⟩).elim
-    · intro j hj
-      cases hj
-
 /-- A distinguishing conjunction wins at its price when its clauses do. -/
 theorem conjunction_winning_price (T : Action → SetRel Process Process)
     (n : ℕ) (negative : Fin n → Bool) (clauses : Fin n → Formula Action)
@@ -213,7 +188,8 @@ theorem conjunction_winning_price (T : Action → SetRel Process Process)
     (hQ : ∀ q ∈ Q, ¬ (Formula.conj n negative clauses).satisfies T q) :
     Winning T (.attacker p Q) (priceBudget (.conj n negative clauses)) := by
   classical
-  obtain ⟨r, hasPositive, maximal⟩ := maximal_positive_clause n negative clauses
+  obtain ⟨r, isPositive, others⟩ :=
+    conjunctionPrice_exception n negative (fun i => (clauses i).price)
   let R : Set Process := {q | q ∈ Q ∧ ∃ i, r = some i ∧ ¬ (clauses i).satisfies T q}
   have subset : R ⊆ Q := fun _ h => h.1
   have depthNonzero : priceBudget (.conj n negative clauses) 1 ≠ 0 := by
@@ -229,7 +205,7 @@ theorem conjunction_winning_price (T : Action → SetRel Process Process)
       cases move with
       | revival _ _ _ nonempty =>
           obtain ⟨q, hq, i, hr, _⟩ := nonempty
-          have hi := (maximal i hr).1
+          have hi := isPositive i hr
           have sat : (clauses i).satisfies T p := by simpa [hi] using hp i
           have notSat : ∀ q ∈ R, ¬ (clauses i).satisfies T q := by
             intro q ⟨_, j, hj, hn⟩
@@ -243,17 +219,12 @@ theorem conjunction_winning_price (T : Action → SetRel Process Process)
           | false =>
               have sat : (clauses i).satisfies T p := by simpa [hi] using hp i
               have notSat : ¬ (clauses i).satisfies T q := by simpa [hi] using failed
-              obtain ⟨j, hr⟩ := hasPositive i hi
-              obtain ⟨hj, hmax⟩ := maximal j hr
-              have hne : i ≠ j := by
-                intro eq
-                subst i
-                exact hq.2 ⟨hq.1, j, hr, notSat⟩
+              have other : r ≠ some i := fun hr => hq.2 ⟨hq.1, i, hr, notSat⟩
               apply Winning.clause (Move.positive p q)
               · intro k hk
                 fin_cases k <;> simp_all
               · exact (childWins i p {q} sat (by simpa using notSat)).mono
-                  (conjunction_positive_after_answer n negative clauses i j hne hi hj (hmax i hi))
+                  (conjunction_positive_after_answer n negative clauses i hi (others i hi other))
           | true =>
               have notSat : ¬ (clauses i).satisfies T p := by simpa [hi] using hp i
               have sat : (clauses i).satisfies T q := by simpa [hi] using failed
@@ -273,7 +244,7 @@ theorem conjunction_winning_price (T : Action → SetRel Process Process)
               · exact (childWins i q {p} sat (by simpa using notSat)).mono
                   (conjunction_negative_after_answer n negative clauses i hi)
 
-/-- Every finite-width distinction wins with exactly its expressiveness price. -/
+/-- Lemma 5: every finite-width distinction wins with exactly its expressiveness price. -/
 theorem Formula.winning_price (T : Action → SetRel Process Process) (φ : Formula Action)
     (p : Process) (Q : Set Process)
     (hp : φ.satisfies T p) (hQ : ∀ q ∈ Q, ¬ φ.satisfies T q) :
@@ -288,7 +259,7 @@ theorem Formula.winning_price (T : Action → SetRel Process Process) (φ : Form
   | conj n negative clauses ih =>
       exact conjunction_winning_price T n negative clauses ih p Q hp hQ
 
-/-- The completeness direction of Theorem 3.1 holds for every budget. -/
+/-- The completeness direction of Theorem 1 holds for every budget. -/
 theorem preorder_of_no_minimal_winning_below
     (T : Action → SetRel Process Process) (p q : Process) (e : Budget)
     (h : ∀ m, minimalWinning (Winning T (.attacker p {q})) m → ¬ m ≤ e) :
@@ -301,7 +272,7 @@ theorem preorder_of_no_minimal_winning_below
     (priceBudget φ) win
   exact h m hm (le_trans hme hφ)
 
-/-- The general correctness theorem now requires only price-bounded game soundness. -/
+/-- Reduction of the general correctness theorem to price-bounded game soundness. -/
 theorem spectroscopy_correctness_of_soundness
     (T : Action → SetRel Process Process) (p q : Process)
     (sound : ∀ e, Winning T (.attacker p {q}) e → ∃ φ : Formula Action,
@@ -312,6 +283,33 @@ theorem spectroscopy_correctness_of_soundness
   apply spectroscopy_correctness_of_game_lemmas T p q sound
   intro φ ⟨hp, hq⟩
   exact φ.winning_price T p {q} hp (by simpa using hq)
+
+/-- On image-finite systems every minimal finite-opponent win is an exact formula price. -/
+theorem minimalWinning_realized_imageFinite (T : Action → SetRel Process Process)
+    (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite)
+    {p : Process} {Q : Set Process} (finite : Q.Finite) {m : Budget}
+    (minimal : minimalWinning (Winning T (.attacker p Q)) m) :
+    ∃ φ, priceBudget φ = m ∧ φ.satisfies T p ∧ ∀ q ∈ Q, ¬ φ.satisfies T q := by
+  obtain ⟨φ, cost, hp, hn⟩ := minimal.1.boundedDistinction_imageFinite imageFinite finite
+  exact ⟨φ, le_antisymm cost (minimal.2 _ (φ.winning_price T p Q hp hn) cost), hp, hn⟩
+
+/-- Theorem 1: minimal winning budgets characterize every bounded-language preorder. -/
+theorem spectroscopy_correctness_imageFinite (T : Action → SetRel Process Process)
+    (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) (e : Budget) :
+    languagePreorder T (boundedLanguage e) p q ↔
+      ∀ m, minimalWinning (Winning T (.attacker p {q})) m → ¬ m ≤ e := by
+  apply spectroscopy_correctness_of_soundness
+  intro b win
+  obtain ⟨φ, cost, hp, hn⟩ :=
+    win.boundedDistinction_imageFinite imageFinite (Set.finite_singleton q)
+  exact ⟨φ, ⟨hp, hn q (Set.mem_singleton q)⟩, cost⟩
+
+/-- Theorem 1 specialized to the paper's finite-state spectrum. -/
+theorem spectroscopy_correctness (T : Action → SetRel Process Process) [Finite Process]
+    (p q : Process) (e : Budget) :
+    languagePreorder T (boundedLanguage e) p q ↔
+      ∀ m, minimalWinning (Winning T (.attacker p {q})) m → ¬ m ≤ e :=
+  spectroscopy_correctness_imageFinite T (fun _ _ => Set.toFinite _) p q e
 
 example :
     let T : Unit → SetRel Bool Bool := fun _ => {pq | pq.1 = false ∧ pq.2 = true}
@@ -350,57 +348,6 @@ example :
   intro k
   fin_cases k <;> simp [priceBudget, φ, two_observations_price]
 
-/-- The formula observing exactly a finite trace. -/
-def traceFormula : List Action → Formula Action
-  | [] => Formula.truth
-  | a :: actions => .observe a (traceFormula actions)
-
-/-- A process can perform a finite sequence of actions. -/
-@[expose] def hasTrace (T : Action → SetRel Process Process) : Process → List Action → Prop
-  | _, [] => True
-  | p, a :: actions => ∃ p', (p, p') ∈ T a ∧ hasTrace T p' actions
-
-theorem traceFormula_satisfies_iff (T : Action → SetRel Process Process)
-    (actions : List Action) (p : Process) :
-    (traceFormula actions).satisfies T p ↔ hasTrace T p actions := by
-  induction actions generalizing p with
-  | nil => simp [traceFormula, hasTrace, Formula.truth_satisfies]
-  | cons a actions ih => simp [traceFormula, hasTrace, Formula.satisfies, ih]
-
-/-- Trace formulas cost their length in observations and one conjunction. -/
-theorem traceFormula_price (actions : List Action) :
-    (traceFormula actions).price = ![actions.length, 1, 0, 0, 0, 0] := by
-  induction actions with
-  | nil => exact Formula.truth_price
-  | cons a actions ih =>
-      funext k
-      fin_cases k <;> simp [traceFormula, Formula.price, ih]
-
-/-- The formulas of conjunction depth at most one are exactly the trace formulas. -/
-theorem Formula.eq_trace_of_price_depth_le_one (φ : Formula Action) (depth : φ.price 1 ≤ 1) :
-    ∃ actions : List Action, φ = traceFormula actions := by
-  induction φ with
-  | observe a φ ih =>
-      have h : φ.price 1 ≤ 1 := by simpa [Formula.price] using depth
-      obtain ⟨actions, eq⟩ := ih h
-      exact ⟨a :: actions, by simp [traceFormula, eq]⟩
-  | conj n negative clauses ih =>
-      have empty : n = 0 := by
-        by_contra hn
-        let i : Fin n := ⟨0, Nat.pos_of_ne_zero hn⟩
-        have hsup : (clauses i).price 1 ≤ Finset.univ.sup (fun j => (clauses j).price 1) :=
-          Finset.le_sup (f := fun j : Fin n => (clauses j).price 1) (Finset.mem_univ i)
-        have hsup' : 1 ≤ Finset.univ.sup (fun j => (clauses j).price 1) :=
-          le_trans (Formula.price_depth_pos (clauses i)) hsup
-        rw [Formula.conj_price_depth] at depth
-        exact (Nat.not_succ_le_self 1) (le_trans (Nat.add_le_add_left hsup' 1) depth)
-      subst n
-      have hneg : negative = Fin.elim0 := Subsingleton.elim _ _
-      have hclauses : clauses = Fin.elim0 := Subsingleton.elim _ _
-      subst negative
-      subst clauses
-      exact ⟨[], rfl⟩
-
 /-- A distinguishing trace gives an attacker win at its exact formula price. -/
 theorem trace_winning_price (T : Action → SetRel Process Process) (actions : List Action)
     (p : Process) (Q : Set Process)
@@ -435,6 +382,11 @@ private theorem Winning.conjunctionEnergy {T : Action → SetRel Process Process
         simpa [Update.result] using h
       · have h := ih _ _ (Move.revival _ _ _ ⟨q, hq⟩) trivial
         simpa [Update.result] using h
+
+/-- Even an empty opponent set requires one final conjunction challenge to win. -/
+theorem Winning.attacker_conjunctionEnergy {T : Action → SetRel Process Process}
+    {p : Process} {Q : Set Process} {e : Budget} (win : Winning T (.attacker p Q) e) :
+    e 1 ≠ 0 := Winning.conjunctionEnergy win trivial
 
 private def Position.traceWitness (T : Action → SetRel Process Process) :
     Position Process → Budget → Prop
@@ -483,7 +435,7 @@ theorem Winning.distinguishing_trace_bounded {T : Action → SetRel Process Proc
         | challenge p Q R subset =>
             have empty : ¬ ((Q0 \ R).Nonempty ∨ R.Nonempty) := by
               intro nonempty
-              apply win.conjunctionEnergy nonempty
+              apply Winning.conjunctionEnergy win nonempty
               simpa [Update.result] using (tsub_eq_zero_iff_le.mpr depth)
             have Qempty : Q0 = ∅ := by
               apply Set.eq_empty_iff_forall_notMem.mpr
@@ -509,14 +461,6 @@ theorem Winning.distinguishing_trace {T : Action → SetRel Process Process}
   obtain ⟨actions, hp, hQ, _⟩ := win.distinguishing_trace_bounded depth
   exact ⟨actions, hp, hQ⟩
 
-/-- The trace coordinate from the paper's spectrum (Figure 3). -/
-def traceBudget : Budget := ![⊤, 1, 0, 0, 0, 0]
-
-theorem traceFormula_price_le (actions : List Action) :
-    priceBudget (traceFormula actions) ≤ traceBudget := by
-  intro k
-  fin_cases k <;> simp [priceBudget, traceFormula_price, traceBudget]
-
 /-- The trace-budget game wins precisely when a finite trace distinguishes the processes. -/
 theorem winning_trace_iff (T : Action → SetRel Process Process) (p q : Process) :
     Winning T (.attacker p {q}) traceBudget ↔
@@ -528,19 +472,6 @@ theorem winning_trace_iff (T : Action → SetRel Process Process) (p q : Process
   · rintro ⟨actions, hp, hq⟩
     have win := trace_winning_price T actions p {q} hp (by simpa using hq)
     exact win.mono (traceFormula_price_le actions)
-
-/-- Proposition 1 at the trace coordinate: its bounded language is exactly the trace language. -/
-theorem trace_language_iff (φ : Formula Action) :
-    φ ∈ boundedLanguage traceBudget ↔ ∃ actions : List Action, φ = traceFormula actions := by
-  constructor
-  · intro h
-    have hprice : priceBudget φ ≤ traceBudget := h
-    have hdepth : φ.price 1 ≤ 1 := by
-      have hcoord := hprice 1
-      simpa [priceBudget, traceBudget] using hcoord
-    exact φ.eq_trace_of_price_depth_le_one hdepth
-  · rintro ⟨actions, rfl⟩
-    exact traceFormula_price_le actions
 
 /-- Soundness and completeness hold for every budget of conjunction depth at most one. -/
 theorem winning_iff_bounded_distinction_of_depth_le_one
@@ -558,7 +489,7 @@ theorem winning_iff_bounded_distinction_of_depth_le_one
     obtain ⟨actions, rfl⟩ := φ.eq_trace_of_price_depth_le_one hdepth
     exact (trace_winning_price T actions p {q} hp (by simpa using hq)).mono bound
 
-/-- Theorem 3.1 holds for every budget of conjunction depth at most one. -/
+/-- Theorem 1 holds for every budget of conjunction depth at most one. -/
 theorem spectroscopy_correctness_depth_le_one
     (T : Action → SetRel Process Process) (p q : Process) (e : Budget) (depth : e 1 ≤ 1) :
     languagePreorder T (boundedLanguage e) p q ↔
@@ -590,81 +521,13 @@ theorem trace_preorder_iff_no_win (T : Action → SetRel Process Process) (p q :
     obtain ⟨actions, rfl⟩ := (trace_language_iff φ).1 hφ
     exact noWin ((winning_trace_iff T p q).2 ⟨actions, hp, hq⟩)
 
-/-- The trace-coordinate language preorder is inclusion of finite executable traces. -/
-theorem trace_preorder_iff_trace_inclusion (T : Action → SetRel Process Process) (p q : Process) :
-    languagePreorder T (boundedLanguage traceBudget) p q ↔
-      ∀ actions, hasTrace T p actions → hasTrace T q actions := by
-  rw [languagePreorder_iff]
-  constructor
-  · intro preorder actions hp
-    apply (traceFormula_satisfies_iff T actions q).1
-    exact preorder _ ((trace_language_iff _).2 ⟨actions, rfl⟩)
-      ((traceFormula_satisfies_iff T actions p).2 hp)
-  · intro included φ hφ hp
-    obtain ⟨actions, rfl⟩ := (trace_language_iff φ).1 hφ
-    exact (traceFormula_satisfies_iff T actions q).2
-      (included actions ((traceFormula_satisfies_iff T actions p).1 hp))
-
-/-- Theorem 3.1 at the trace coordinate, without finiteness assumptions. -/
+/-- Theorem 1 at the trace coordinate, without finiteness assumptions. -/
 theorem spectroscopy_correctness_trace (T : Action → SetRel Process Process) (p q : Process) :
     languagePreorder T (boundedLanguage traceBudget) p q ↔
       ∀ m, minimalWinning (Winning T (.attacker p {q})) m → ¬ m ≤ traceBudget := by
   exact spectroscopy_correctness_depth_le_one T p q traceBudget (by simp [traceBudget])
 
-/-- The enabledness coordinate from the paper's spectrum. -/
-def enablednessBudget : Budget := ![1, 1, 0, 0, 0, 0]
-
-/-- Enabledness formulas are truth and single-action observations. -/
-theorem enabledness_language_iff (φ : Formula Action) :
-    φ ∈ boundedLanguage enablednessBudget ↔
-      φ = Formula.truth ∨ ∃ a : Action, φ = traceFormula [a] := by
-  constructor
-  · intro h
-    have hdepth : φ.price 1 ≤ 1 := by
-      have h1 := h 1
-      simpa [priceBudget, enablednessBudget] using h1
-    obtain ⟨actions, rfl⟩ := φ.eq_trace_of_price_depth_le_one hdepth
-    have hlength : actions.length ≤ 1 := by
-      have h0 := h 0
-      simpa [priceBudget, traceFormula_price, enablednessBudget] using h0
-    cases actions with
-    | nil => exact Or.inl rfl
-    | cons a rest =>
-        cases rest with
-        | nil => exact Or.inr ⟨a, rfl⟩
-        | cons b rest => simp at hlength
-  · rintro (rfl | ⟨a, rfl⟩)
-    · intro k
-      fin_cases k <;> simp [priceBudget, Formula.truth_price, enablednessBudget]
-    · intro k
-      fin_cases k <;> simp [priceBudget, traceFormula_price, enablednessBudget]
-
-/-- The enabledness-coordinate preorder is inclusion of initially enabled actions. -/
-theorem enabledness_preorder_iff (T : Action → SetRel Process Process) (p q : Process) :
-    languagePreorder T (boundedLanguage enablednessBudget) p q ↔
-      SetRel.initActions T p ⊆ SetRel.initActions T q := by
-  rw [languagePreorder_iff]
-  constructor
-  · intro preorder a ha
-    rw [SetRel.mem_initActions_iff] at ha ⊢
-    have hp : (traceFormula [a]).satisfies T p := by
-      rw [traceFormula_satisfies_iff]
-      simpa [hasTrace] using ha
-    have hq := preorder _ ((enabledness_language_iff _).2 (Or.inr ⟨a, rfl⟩)) hp
-    rw [traceFormula_satisfies_iff] at hq
-    simpa [hasTrace] using hq
-  · intro inclusion φ hφ hp
-    rcases (enabledness_language_iff φ).1 hφ with rfl | ⟨a, rfl⟩
-    · exact Formula.truth_satisfies T q
-    · rw [traceFormula_satisfies_iff] at hp ⊢
-      have hp' : a ∈ SetRel.initActions T p := by
-        rw [SetRel.mem_initActions_iff]
-        simpa [hasTrace] using hp
-      have hq := inclusion hp'
-      rw [SetRel.mem_initActions_iff] at hq
-      simpa [hasTrace] using hq
-
-/-- Theorem 3.1 at the enabledness coordinate, without finiteness assumptions. -/
+/-- Theorem 1 at the enabledness coordinate, without finiteness assumptions. -/
 theorem spectroscopy_correctness_enabledness (T : Action → SetRel Process Process)
     (p q : Process) :
     languagePreorder T (boundedLanguage enablednessBudget) p q ↔
@@ -792,27 +655,6 @@ theorem winning_top_symm (T : Action → SetRel Process Process)
   apply attacker_top (Move.challenge q {p} ∅ (Set.empty_subset _))
   simpa using defWin
 
-/-- Every Hennessy–Milner formula is invariant under labeled bisimulation. -/
-theorem Formula.satisfies_bisimulation (T : Action → SetRel Process Process)
-    (B : SetRel Process Process) (hB : SetRel.IsLabeledBisimulation T T B)
-    (φ : Formula Action) {p q : Process} (hpq : (p, q) ∈ B) :
-    φ.satisfies T p ↔ φ.satisfies T q := by
-  induction φ generalizing p q with
-  | observe a φ ih =>
-      constructor
-      · rintro ⟨p', step, sat⟩
-        obtain ⟨q', step', related⟩ := hB.1.step hpq step
-        exact ⟨q', step', (ih related).1 sat⟩
-      · rintro ⟨q', step, sat⟩
-        obtain ⟨p', step', related⟩ := hB.2.step hpq step
-        exact ⟨p', step', (ih related).2 sat⟩
-  | conj n negative clauses ih =>
-      constructor <;> intro sat i
-      · have heq := ih i hpq
-        cases h : negative i <;> simpa [h, heq] using sat i
-      · have heq := ih i hpq
-        cases h : negative i <;> simpa [h, heq] using sat i
-
 /-- The absence of an unlimited-energy win is a simulation. -/
 theorem no_win_matches_step (T : Action → SetRel Process Process)
     {p q p' : Process} {a : Action} (noWin : ¬ Winning T (.attacker p {q}) ⊤)
@@ -831,9 +673,6 @@ theorem no_win_matches_step (T : Action → SetRel Process Process)
     exact localWin q' step'
   have continuation := winning_top_union T p' (setStep T {q} a) wins
   exact noWin (attacker_top (Move.observation a step) continuation)
-
-/-- The simulation coordinate from the paper's spectrum. -/
-@[expose] def simulationBudget : Budget := ![⊤, ⊤, ⊤, ⊤, 0, 0]
 
 private theorem attacker_simulation {T : Action → SetRel Process Process} {p : Process}
     {Q : Set Process} {u : Update} {next : Position Process}
@@ -951,44 +790,6 @@ theorem simulated_iff_no_winning_simulation (T : Action → SetRel Process Proce
     have continuation := winning_simulation_union T x' (setStep T {y} a) wins
     exact hxy (attacker_simulation (Move.observation a step) continuation)
 
-/-- The simulation coordinate selects exactly the positive Hennessy–Milner fragment. -/
-theorem simulation_language_iff_positive (φ : Formula Action) :
-    φ ∈ boundedLanguage simulationBudget ↔ φ.positive := by
-  constructor
-  · intro h
-    have h5 := h 5
-    have zero : φ.price 5 = 0 := by
-      simpa [priceBudget, simulationBudget] using h5
-    exact φ.positive_of_price_zero zero
-  · intro positive
-    obtain ⟨h4, h5⟩ := φ.positive_price positive
-    intro k
-    fin_cases k <;> simp [priceBudget, simulationBudget, h4, h5]
-
-/-- Positive formulas are preserved by simulation, without finiteness assumptions. -/
-theorem Formula.satisfies_simulation (T : Action → SetRel Process Process)
-    (S : SetRel Process Process) (sim : SetRel.IsSimulation T T S)
-    (φ : Formula Action) (positive : φ.positive) {p q : Process} (related : (p, q) ∈ S)
-    (sat : φ.satisfies T p) : φ.satisfies T q := by
-  induction φ generalizing p q with
-  | observe a φ ih =>
-      obtain ⟨p', step, sat'⟩ := sat
-      obtain ⟨q', step', related'⟩ := sim.step related step
-      exact ⟨q', step', ih positive related' sat'⟩
-  | conj n negative clauses ih =>
-      intro i
-      have hi := positive i
-      simpa [hi.1] using ih i hi.2 related (by simpa [hi.1] using sat i)
-
-/-- Simulation implies the positive-language preorder on arbitrary transition systems. -/
-theorem simulation_preorder_of_simulated (T : Action → SetRel Process Process) (p q : Process)
-    (h : ∃ S : SetRel Process Process, SetRel.IsSimulation T T S ∧ (p, q) ∈ S) :
-    languagePreorder T (boundedLanguage simulationBudget) p q := by
-  obtain ⟨S, sim, related⟩ := h
-  rw [languagePreorder_iff]
-  intro φ hφ hp
-  exact φ.satisfies_simulation T S sim ((simulation_language_iff_positive φ).1 hφ) related hp
-
 /-- On image-finite systems, simulation-coordinate wins are positive distinctions. -/
 theorem winning_simulation_iff_distinguishes_imageFinite (T : Action → SetRel Process Process)
     (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) :
@@ -1011,30 +812,7 @@ theorem winning_simulation_iff_distinguishes (T : Action → SetRel Process Proc
       ∃ φ : Formula Action, φ.positive ∧ φ.distinguishes T p q :=
   winning_simulation_iff_distinguishes_imageFinite T (fun _ _ => Set.toFinite _) p q
 
-/-- On image-finite systems, the positive-language preorder is simulation. -/
-theorem simulation_preorder_iff_simulated_imageFinite (T : Action → SetRel Process Process)
-    (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) :
-    languagePreorder T (boundedLanguage simulationBudget) p q ↔
-      ∃ S : SetRel Process Process, SetRel.IsSimulation T T S ∧ (p, q) ∈ S := by
-  rw [simulated_iff_no_winning_simulation, languagePreorder_iff]
-  constructor
-  · intro preorder win
-    obtain ⟨φ, positive, hp, hn⟩ :=
-      (winning_simulation_iff_distinguishes_imageFinite T imageFinite p q).1 win
-    exact hn (preorder φ ((simulation_language_iff_positive φ).2 positive) hp)
-  · intro noWin φ hφ hp
-    by_contra hn
-    exact noWin ((winning_simulation_iff_distinguishes_imageFinite T imageFinite p q).2
-      ⟨φ, (simulation_language_iff_positive φ).1 hφ, hp, hn⟩)
-
-/-- On finite-state systems, the positive-language preorder is simulation. -/
-theorem simulation_preorder_iff_simulated (T : Action → SetRel Process Process)
-    [Finite Process] (p q : Process) :
-    languagePreorder T (boundedLanguage simulationBudget) p q ↔
-      ∃ S : SetRel Process Process, SetRel.IsSimulation T T S ∧ (p, q) ∈ S :=
-  simulation_preorder_iff_simulated_imageFinite T (fun _ _ => Set.toFinite _) p q
-
-/-- Theorem 3.1 at the simulation coordinate, for image-finite systems. -/
+/-- Theorem 1 at the simulation coordinate, for image-finite systems. -/
 theorem spectroscopy_correctness_simulation_imageFinite (T : Action → SetRel Process Process)
     (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) :
     languagePreorder T (boundedLanguage simulationBudget) p q ↔
@@ -1049,7 +827,7 @@ theorem spectroscopy_correctness_simulation_imageFinite (T : Action → SetRel P
       minimalWinning_below (Winning T (.attacker p {q})) simulationBudget win
     exact h m hm hme
 
-/-- Theorem 3.1 at the simulation coordinate, for finite-state systems. -/
+/-- Theorem 1 at the simulation coordinate, for finite-state systems. -/
 theorem spectroscopy_correctness_simulation (T : Action → SetRel Process Process)
     [Finite Process] (p q : Process) :
     languagePreorder T (boundedLanguage simulationBudget) p q ↔
@@ -1085,6 +863,71 @@ theorem spectroscopy_correctness_no_negation_imageFinite (T : Action → SetRel 
     have win := (φ.winning_price T p {q} hp (by simpa using hn)).mono bound
     obtain ⟨m, hm, hme⟩ := minimalWinning_below (Winning T (.attacker p {q})) e win
     exact noMinimal m hm hme
+
+/-- Image-finite wins have distinctions priced within every negation-depth-only budget. -/
+theorem winning_negationBudget_iff_distinguishes_imageFinite
+    (T : Action → SetRel Process Process)
+    (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) (depth : ℕ∞) :
+    Winning T (.attacker p {q}) (negationBudget depth) ↔
+      ∃ φ : Formula Action, φ.distinguishes T p q ∧ priceBudget φ ≤ negationBudget depth := by
+  constructor
+  · intro win
+    obtain ⟨φ, bound, hp, hn⟩ :=
+      win.hasNegationBoundedDistinction_imageFinite imageFinite (Set.finite_singleton q)
+    refine ⟨φ, ⟨hp, hn q (Set.mem_singleton q)⟩, ?_⟩
+    intro k
+    fin_cases k <;> simp_all [priceBudget, negationBudget]
+  · rintro ⟨φ, ⟨hp, hn⟩, bound⟩
+    exact (φ.winning_price T p {q} hp (by simpa using hn)).mono bound
+
+/-- Theorem 1 for every negation-depth-only budget on image-finite systems. -/
+theorem spectroscopy_correctness_negationBudget_imageFinite
+    (T : Action → SetRel Process Process)
+    (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) (depth : ℕ∞) :
+    languagePreorder T (boundedLanguage (negationBudget depth)) p q ↔
+      ∀ m, minimalWinning (Winning T (.attacker p {q})) m → ¬ m ≤ negationBudget depth := by
+  rw [languagePreorder_iff]
+  constructor
+  · intro preorder m hm hme
+    obtain ⟨φ, ⟨hp, hn⟩, bound⟩ :=
+      (winning_negationBudget_iff_distinguishes_imageFinite T imageFinite p q depth).1
+        (hm.1.mono hme)
+    exact hn (preorder φ bound hp)
+  · intro noMinimal φ bound hp
+    by_contra hn
+    have win := (φ.winning_price T p {q} hp (by simpa using hn)).mono bound
+    obtain ⟨m, hm, hme⟩ :=
+      minimalWinning_below (Winning T (.attacker p {q})) (negationBudget depth) win
+    exact noMinimal m hm hme
+
+/-- One negation distinguishes deadlock from a process that can act; zero negations do not. -/
+example :
+    let T : Unit → SetRel Bool Bool := fun _ => {pq | pq.1 = false ∧ pq.2 = true}
+    ¬ Winning T (.attacker true {false}) (negationBudget 0) ∧
+      Winning T (.attacker true {false}) (negationBudget 1) ∧
+      ¬ languagePreorder T (boundedLanguage (negationBudget 1)) true false := by
+  let T : Unit → SetRel Bool Bool := fun _ => {pq | pq.1 = false ∧ pq.2 = true}
+  have sim : SetRel.IsSimulation T T {pq | pq.1 = true} := by
+    intro p q hp a p' step
+    change p = true at hp
+    change p = false ∧ p' = true at step
+    simp [hp] at step
+  have win : Winning T (.attacker true {false}) (negationBudget 1) := by
+    let φ : Formula Unit := Formula.notClause (.observe () Formula.truth)
+    have hp : φ.satisfies T true := by
+      simp [φ, Formula.notClause_satisfies, Formula.satisfies, T]
+    have hq : ¬ φ.satisfies T false := by
+      simp [φ, Formula.notClause_satisfies, Formula.satisfies, Formula.truth_satisfies, T]
+    apply (φ.winning_price T true {false} hp (by simpa using hq)).mono
+    intro k
+    fin_cases k <;> simp [priceBudget, φ, not_observation_truth_price, negationBudget]
+  refine ⟨?_, win, ?_⟩
+  · intro winZero
+    exact winZero.not_simulated _ sim rfl (Set.mem_singleton _) rfl
+  · rw [spectroscopy_correctness_negationBudget_imageFinite T (fun _ _ => Set.toFinite _) true
+      false 1]
+    push Not
+    exact minimalWinning_below _ _ win
 
 example :
     let T : Unit → SetRel Bool Bool := fun _ => {pq | pq.1 = false ∧ pq.2 = true}
@@ -1214,7 +1057,7 @@ theorem bisimilar_iff_defenderSafety (T : Action → SetRel Process Process) (p 
     SetRel.LabeledBisimilar T p T q ↔ DefenderSafety T (.attacker p {q}) := by
   rw [defenderSafety_iff_no_winning_top, bisimilar_iff_no_winning_top]
 
-/-- Theorem 3.1 for the all-infinite coordinate, on image-finite systems. -/
+/-- Theorem 1 for the all-infinite coordinate, on image-finite systems. -/
 theorem spectroscopy_correctness_top_imageFinite (T : Action → SetRel Process Process)
     (imageFinite : ∀ a p, {q | (p, q) ∈ T a}.Finite) (p q : Process) :
     languagePreorder T (boundedLanguage ⊤) p q ↔
@@ -1233,12 +1076,46 @@ theorem spectroscopy_correctness_top_imageFinite (T : Action → SetRel Process 
     obtain ⟨m, hm, _⟩ := minimalWinning_below (Winning T (.attacker p {q})) ⊤ win
     exact h m hm le_top
 
-/-- Theorem 3.1 for the all-infinite coordinate, on finite-state systems. -/
+/-- Theorem 1 for the all-infinite coordinate, on finite-state systems. -/
 theorem spectroscopy_correctness_top (T : Action → SetRel Process Process) [Finite Process]
     (p q : Process) :
     languagePreorder T (boundedLanguage ⊤) p q ↔
       ∀ m, minimalWinning (Winning T (.attacker p {q})) m → ¬ m ≤ ⊤ :=
   spectroscopy_correctness_top_imageFinite T (fun _ _ => Set.toFinite _) p q
+
+/-- One negation distinguishes deadlock from a process that can act. -/
+example :
+    ∃ m, minimalWinning
+      (Winning
+        (fun _ : Unit => {pq : Bool × Bool | pq.1 = false ∧ pq.2 = true})
+        (.attacker true {false})) m ∧ ¬ m ≤ negationBudget 0 := by
+  let T : Unit → SetRel Bool Bool := fun _ => {pq | pq.1 = false ∧ pq.2 = true}
+  let φ : Formula Unit := Formula.notClause (.observe () Formula.truth)
+  have hp : φ.satisfies T true := by
+    simp [φ, Formula.notClause_satisfies, Formula.satisfies, T]
+  have hq : ¬ φ.satisfies T false := by
+    simp [φ, Formula.notClause_satisfies, Formula.satisfies, Formula.truth_satisfies, T]
+  have win : Winning T (.attacker true {false}) (priceBudget φ) :=
+    φ.winning_price T true {false} hp (by simpa using hq)
+  have noWin : ¬ Winning T (.attacker true {false}) (negationBudget 0) := by
+    intro winZero
+    obtain ⟨ψ, ⟨htrue, hfalse⟩, bound⟩ :=
+      (winning_negationBudget_iff_distinguishes_imageFinite T (fun _ _ => Set.toFinite _)
+        true false 0).1 winZero
+    have hNat : ψ.price 5 ≤ 0 := by exact_mod_cast (negationBudget_language_iff ψ 0).1 bound
+    have positive : ψ.positive := ψ.positive_of_price_zero (Nat.eq_zero_of_le_zero hNat)
+    let S : SetRel Bool Bool := {pq | pq.1 = true}
+    have sim : SetRel.IsSimulation T T S := by
+      intro p q hp a p' step
+      change p = true at hp
+      change p = false ∧ p' = true at step
+      simp [hp] at step
+    exact hfalse (ψ.satisfies_simulation T S sim positive rfl htrue)
+  obtain ⟨m, hm, _⟩ :=
+    minimalWinning_below (Winning T (.attacker true {false})) (priceBudget φ) win
+  refine ⟨m, hm, ?_⟩
+  intro bound
+  exact noWin (hm.1.mono bound)
 
 end
 
