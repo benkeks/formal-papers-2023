@@ -30,16 +30,6 @@ def Position.hasDistinction (T : Action → SetRel Process Process) :
   | .defender p Q R =>
       ∃ φ : Formula Action, φ.satisfies T p ∧ ∀ q ∈ Q ∪ R, ¬ φ.satisfies T q
 
-/-- A finite set has finitely many successors when each of its members does. -/
-theorem setStep_finite (T : Action → SetRel Process Process) (Q : Set Process) (a : Action)
-    (finiteQ : Q.Finite) (finiteStep : ∀ p, {q | (p, q) ∈ T a}.Finite) :
-    (setStep T Q a).Finite := by
-  have finiteUnion := finiteQ.biUnion (t := fun p => {q | (p, q) ∈ T a})
-    (fun p _ => finiteStep p)
-  apply finiteUnion.subset
-  intro q ⟨p, hp, step⟩
-  exact Set.mem_iUnion.mpr ⟨p, Set.mem_iUnion.mpr ⟨hp, step⟩⟩
-
 /-- Every opponent set occurring at a position is finite. -/
 @[expose] def Position.finiteOpponents : Position Process → Prop
   | .attacker _ Q => Q.Finite

@@ -39,7 +39,8 @@ private theorem ready_bound (φ : Formula Action) :
   · rintro ⟨negObs, neg⟩ k
     fin_cases k <;> simp_all [priceBudget, readySimulationBudget]
 
-private theorem Formula.sat_of_no_observations (T : Action → SetRel Process Process)
+/-- A formula of modal depth zero cannot distinguish any states. -/
+theorem Formula.sat_of_no_observations (T : Action → SetRel Process Process)
     (φ : Formula Action) (zero : φ.price 0 ≤ 0) (p q : Process) :
     φ.satisfies T p ↔ φ.satisfies T q := by
   induction φ with

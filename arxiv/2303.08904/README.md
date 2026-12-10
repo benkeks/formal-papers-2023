@@ -39,6 +39,8 @@ Definition 1's labeled transition system and initially enabled actions use `SetR
 | Section 3.3, direct alternative to Lemmas 2–4 | `Winning.boundedDistinction_imageFinite` constructs a finite-width distinction within all six bounds on image-finite systems with finite initial opponent sets; `minimalWinning_realized_imageFinite` gives a distinction of exactly the stated price for every minimal winning budget |
 | Proposition 1, enabledness and traces (E, T) | [Traces.lean](Papers/arxiv_2303_08904/Spectrum/Traces.lean): inclusion of enabled actions and executable traces |
 | Proposition 1, failures, readiness, impossible and possible futures (F, R, IF, PF) | [Futures.lean](Papers/arxiv_2303_08904/Spectrum/Futures.lean): after a trace, a single reachable state must realize the refusal set, ready set, impossible future, or possible future, respectively; image-finiteness suffices even for infinite test sets |
+| Proposition 1, revivals (RV) | [Revivals.lean](Papers/arxiv_2303_08904/Spectrum/Revivals.lean): `(∞, 2, 1, 0, 1, 1)` characterizes inclusion of revival triples and deadlock traces on image-finite systems; one endpoint must both refuse the set and enable the offered action |
+| Proposition 1, failure and readiness traces (FT, RT) | [DecoratedTraces.lean](Papers/arxiv_2303_08904/Spectrum/DecoratedTraces.lean): `failureTrace_preorder_iff` and `readinessTrace_preorder_iff` characterize trace inclusion with a refusal set or an exact ready set at each state on a single finite execution, on image-finite systems |
 | Proposition 1, simulation and bisimulation (1S, B) | [Simulation.lean](Papers/arxiv_2303_08904/Spectrum/Simulation.lean): on image-finite systems, the positive-language preorder is simulation and the unrestricted preorder is bisimilarity |
 | Proposition 1, ready simulation (RS) | [ReadySimulation.lean](Papers/arxiv_2303_08904/Spectrum/ReadySimulation.lean): the Figure 3 budget `(∞, ∞, ∞, ∞, 1, 1)` characterizes simulation preserving enabled actions at every related pair, on image-finite systems |
 | Proposition 1, two-nested simulation (2S) | [NestedSimulation.lean](Papers/arxiv_2303_08904/Spectrum/NestedSimulation.lean): one negation characterizes two-nested simulation; the proof also covers iterated reverse-simulation preorders |
@@ -62,7 +64,15 @@ Defender safety is formulated as a position invariant; its equivalence to histor
 When the two positive depth bounds agree, no revival is needed; when ordinary positive and negative clauses have observation depth at most one, their wins transfer to any pair exhibiting the same direction of enabled-action mismatch.
 This proves correctness of the restriction without assuming that winning strategies avoid consecutive conjunctions.
 
-**Open coverage, not manuscript errors.** The Figure 3 rows for revivals (RV), failure traces (FT), and readiness traces (RT) remain open, as do the algorithm and complexity results in Section 4.
+**Representation (Proposition 1, RV).** The endpoint test uses an optional offered action, so it also expresses failures with no offer.
+`revivalObservations_subset_iff` proves that this gives exactly the preorder obtained from ordinary revival triples and deadlock traces.
+
+**Representation (Proposition 1, FT and RT).** A decorated trace has one set before each action and one final set; it may contain no actions.
+Failure observations can use the empty refusal to leave a state untested; readiness observations record its exact enabled set.
+The proofs allow infinite observation sets without introducing infinite formulas: at each step, one mismatching action per incompatible candidate state suffices, and image-finiteness keeps the set of candidates finite.
+
+**Open coverage, not manuscript errors.** All named rows of Figure 3 now have game-independent characterizations.
+The strategy correspondences noted above and Section 4's algorithm and complexity results remain open.
 
 ### Manuscript scope: finite width and infinite branching
 

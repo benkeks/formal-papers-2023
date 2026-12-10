@@ -13,6 +13,7 @@ module
 -/
 
 public import PaperLib.Logic.TransitionSystem.Defs
+import Mathlib.Data.Set.Finite.Lattice
 
 namespace Papers.arxiv_2303_08904
 
@@ -32,6 +33,16 @@ theorem setStep_singleton (T : Action → SetRel Process Process) (p : Process) 
     setStep T {p} a = (T a).succ p := by
   ext q
   simp [setStep, SetRel.succ]
+
+/-- A finite set has finitely many successors when each of its members does. -/
+theorem setStep_finite (T : Action → SetRel Process Process) (Q : Set Process) (a : Action)
+    (finiteQ : Q.Finite) (finiteStep : ∀ p, {q | (p, q) ∈ T a}.Finite) :
+    (setStep T Q a).Finite := by
+  have finiteUnion := finiteQ.biUnion (t := fun p => {q | (p, q) ∈ T a})
+    (fun p _ => finiteStep p)
+  apply finiteUnion.subset
+  intro q ⟨p, hp, step⟩
+  exact Set.mem_iUnion.mpr ⟨p, Set.mem_iUnion.mpr ⟨hp, step⟩⟩
 
 end
 

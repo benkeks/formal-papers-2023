@@ -28,10 +28,10 @@ variable {Action : Type u} {Process : Type v}
 def afterTrace (T : Action → SetRel Process Process) (p : Process) (w : List Action) :
     Set Process := {z | (Cslib.LTS.mk (fun x a y => (x, y) ∈ T a)).MTr p w z}
 
-private theorem after_nil (T : Action → SetRel Process Process) (p : Process) (x : Process) :
+theorem after_nil (T : Action → SetRel Process Process) (p : Process) (x : Process) :
     x ∈ afterTrace T p [] ↔ p = x := Cslib.LTS.MTr.nil_iff _ _ _
 
-private theorem after_cons (T : Action → SetRel Process Process) (p : Process)
+theorem after_cons (T : Action → SetRel Process Process) (p : Process)
     (a : Action) (w : List Action) (z : Process) :
     z ∈ afterTrace T p (a :: w) ↔ ∃ x, (p, x) ∈ T a ∧ z ∈ afterTrace T x w := by
   constructor
@@ -55,10 +55,11 @@ theorem afterTrace_finite (T : Action → SetRel Process Process)
 /-- Figure 3's conjunction-depth-two budgets with independent positive and negative trace tests. -/
 def futureBudget (pos neg : ℕ∞) : Budget := ![⊤, 2, pos, pos, neg, 1]
 
-private def prefixTests (w : List Action) (φ : Formula Action) : Formula Action :=
+/-- Prefix a terminal observation by the modalities for a finite trace. -/
+def prefixTests (w : List Action) (φ : Formula Action) : Formula Action :=
   w.foldr Formula.observe φ
 
-private theorem prefix_sat (T : Action → SetRel Process Process) (w : List Action)
+theorem prefix_sat (T : Action → SetRel Process Process) (w : List Action)
     (φ : Formula Action) (p : Process) :
     (prefixTests w φ).satisfies T p ↔ ∃ x ∈ afterTrace T p w, φ.satisfies T x := by
   induction w generalizing p with
@@ -68,9 +69,8 @@ private theorem prefix_sat (T : Action → SetRel Process Process) (w : List Act
     simp only [ih, after_cons]
     grind
 
-private theorem prefix_bound (w : List Action) {φ : Formula Action} {pos neg : ℕ∞}
-    (member : φ ∈ boundedLanguage (futureBudget pos neg)) :
-    prefixTests w φ ∈ boundedLanguage (futureBudget pos neg) := by
+theorem prefix_bound (w : List Action) {φ : Formula Action} {e : Budget} (unlimited : e 0 = ⊤)
+    (member : φ ∈ boundedLanguage e) : prefixTests w φ ∈ boundedLanguage e := by
   induction w with
   | nil => exact member
   | cons a w ih =>
@@ -79,6 +79,7 @@ private theorem prefix_bound (w : List Action) {φ : Formula Action} {pos neg : 
     change priceBudget (.observe a (prefixTests w φ)) k ≤ _
     by_cases zero : k = 0
     · subst k
+      rw [unlimited]
       exact le_top
     · simpa [priceBudget, Formula.price, zero] using h
 
@@ -128,21 +129,21 @@ private theorem terminal_test_preserved (T : Action → SetRel Process Process) 
     have hx : ¬ hasTrace T x w := by simpa [hi, hw, traceFormula_satisfies_iff] using sat i
     simpa [hi, hw, traceFormula_satisfies_iff] using mt (matchXY.2 w len) hx
 
-private theorem future_normal_form (T : Action → SetRel Process Process) {pos neg : ℕ∞}
-    (φ : Formula Action) (bound : φ ∈ boundedLanguage (futureBudget pos neg)) :
-    ∃ w ψ, φ = prefixTests w ψ ∧ ∀ x y, matchesFutures T pos neg x y →
-      ψ.satisfies T x → ψ.satisfies T y := by
+/-- Peel off initial observations until the first conjunction, without increasing its price. -/
+theorem Formula.prefix_conjunction (φ : Formula Action) {e : Budget}
+    (bound : φ ∈ boundedLanguage e) :
+    ∃ w n s f, φ = prefixTests w (.conj n s f) ∧ Formula.conj n s f ∈ boundedLanguage e := by
   induction φ with
   | observe a φ ih =>
-    have child : φ ∈ boundedLanguage (futureBudget pos neg) := by
+    have child : φ ∈ boundedLanguage e := by
       intro k
       by_cases zero : k = 0
       · subst k
-        exact le_top
+        exact (ENat.natCast_le_natCast.mpr (Nat.le_succ _)).trans (bound 0)
       · simpa [priceBudget, Formula.price, zero] using bound k
-    obtain ⟨w, ψ, rfl, h⟩ := ih child
-    exact ⟨a :: w, ψ, rfl, h⟩
-  | conj n s f ih => exact ⟨[], _, rfl, fun _ _ => terminal_test_preserved T n s f bound⟩
+    obtain ⟨w, n, s, f, rfl, h⟩ := ih child
+    exact ⟨a :: w, n, s, f, rfl, h⟩
+  | conj n s f ih => exact ⟨[], n, s, f, rfl, bound⟩
 
 /-- The four depth-two spectrum rows match a single derivative for all its endpoint tests. -/
 theorem future_preorder_iff (T : Action → SetRel Process Process)
@@ -177,15 +178,15 @@ theorem future_preorder_iff (T : Action → SetRel Process Process)
       intro i
       simpa [Function.comp_def, traceFormula_satisfies_iff] using hx (eqv.symm i)
     have member := terminal_test_bound _ (s ∘ eqv.symm) (v ∘ eqv.symm) (fun i => len (eqv.symm i))
-    have hq := preorder _ (prefix_bound w member) ((prefix_sat T w ψ p).2 ⟨x, path, sat⟩)
+    have hq := preorder _ (prefix_bound w rfl member) ((prefix_sat T w ψ p).2 ⟨x, path, sat⟩)
     obtain ⟨y, path', sat'⟩ := (prefix_sat T w ψ q).1 hq
     apply hy ⟨y, path'⟩
     simpa [ψ, Function.comp_def, traceFormula_satisfies_iff] using sat' (eqv ⟨y, path'⟩)
   · intro matching φ member hp
-    obtain ⟨w, ψ, rfl, preserve⟩ := future_normal_form T φ member
-    obtain ⟨x, path, hx⟩ := (prefix_sat T w ψ p).1 hp
+    obtain ⟨w, n, s, f, rfl, bound⟩ := φ.prefix_conjunction member
+    obtain ⟨x, path, hx⟩ := (prefix_sat T w _ p).1 hp
     obtain ⟨y, path', m⟩ := matching w x path
-    exact (prefix_sat T w ψ q).2 ⟨y, path', preserve x y m hx⟩
+    exact (prefix_sat T w _ q).2 ⟨y, path', terminal_test_preserved T n s f bound m hx⟩
 
 /-- Trace/endpoint pairs recording the entire observation at one reachable state. -/
 def endpointObservations {α : Type*} (T : Action → SetRel Process Process)
